@@ -1,0 +1,23 @@
+{
+  "name": "constructhub",
+  "private": true,
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev:services": "pnpm --filter @constructhub/service-kit build && pnpm --parallel --filter \"@constructhub/*-service\" dev",
+    "dev:web": "pnpm --filter @constructhub/web dev",
+    "dev:worker": "pnpm --filter @constructhub/worker dev",
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down",
+    "db:migrate": "pnpm --filter @constructhub/service-kit db:migrate",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r --workspace-concurrency=1 test",
+    "db:seed": "pnpm --filter @constructhub/service-kit db:seed"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
+  }
+}

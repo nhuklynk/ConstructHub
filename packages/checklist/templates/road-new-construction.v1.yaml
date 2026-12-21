@@ -1,0 +1,104 @@
+# Checklist baseline: đường bộ xây mới (MVP spec, mục 9.2).
+# BẢN NHÁP: chuyên gia nghiệp vụ phải duyệt từng mục, `blocking` và `basis`
+# trước khi dùng cho dự án thật. Sửa file này = tăng `version`.
+code: ROAD_NEW_CONSTRUCTION
+version: 1
+effective_from: 2026-12-20
+items:
+  - code: CON-01
+    name: Hợp đồng thi công đã ký
+    requirement: REQUIRED
+    scope: CONTRACT
+    required_at: PAYMENT
+    blocking: false
+    evidence_types: [CONTRACT]
+  - code: CON-02
+    name: Phụ lục hợp đồng
+    requirement: CONDITIONAL
+    condition: contract.addendum_count > 0
+    scope: CONTRACT
+    required_at: PAYMENT
+    blocking: false
+    evidence_types: [CONTRACT_ADDENDUM]
+  - code: CON-03
+    name: Bảo lãnh thực hiện hợp đồng
+    requirement: REQUIRED
+    scope: CONTRACT
+    required_at: PAYMENT
+    blocking: false
+    evidence_types: [PERFORMANCE_GUARANTEE]
+  - code: CON-04
+    name: Bảo lãnh tạm ứng
+    requirement: CONDITIONAL
+    condition: contract.terms.advance_rate > 0
+    scope: CONTRACT
+    required_at: PAYMENT
+    blocking: false
+    evidence_types: [ADVANCE_GUARANTEE]
+  - code: PRE-01
+    name: Biên bản bàn giao mặt bằng
+    requirement: REQUIRED
+    scope: CONTRACT
+    required_at: PAYMENT
+    blocking: false
+    evidence_types: [SITE_HANDOVER_RECORD]
+  - code: ACC-01
+    name: Biên bản nghiệm thu công việc cho dòng BOQ có khối lượng thanh toán
+    requirement: REQUIRED
+    scope: PER_BOQ_ITEM
+    required_at: PAYMENT
+    blocking: false
+    evidence_types: [WORK_ACCEPTANCE_RECORD]
+  - code: LAB-01
+    name: Thí nghiệm độ chặt nền đắp
+    requirement: CONDITIONAL
+    condition: boq.has_item_category('EMBANKMENT')
+    scope: PER_ACCEPTANCE
+    required_at: PAYMENT
+    blocking: false
+    evidence_types: [LAB_TEST_REPORT]
+  - code: LAB-02
+    name: Thí nghiệm vật liệu cấp phối đá dăm
+    requirement: CONDITIONAL
+    condition: boq.has_item_category('AGGREGATE_BASE')
+    scope: PER_ACCEPTANCE
+    required_at: PAYMENT
+    blocking: false
+    evidence_types: [LAB_TEST_REPORT]
+  - code: LAB-03
+    name: Thí nghiệm bê tông nhựa
+    requirement: CONDITIONAL
+    condition: boq.has_item_category('ASPHALT_CONCRETE')
+    scope: PER_ACCEPTANCE
+    required_at: PAYMENT
+    blocking: false
+    evidence_types: [LAB_TEST_REPORT]
+  - code: VAR-01
+    name: Văn bản chấp thuận phát sinh
+    requirement: CONDITIONAL
+    condition: contract.variation_count > 0
+    scope: PER_VARIATION
+    required_at: PAYMENT
+    blocking: false
+    evidence_types: [VARIATION_APPROVAL]
+  - code: PAY-01
+    name: Hồ sơ đề nghị thanh toán có xác nhận của chủ đầu tư
+    requirement: REQUIRED
+    scope: PER_PAYMENT_PERIOD
+    required_at: SETTLEMENT
+    blocking: false
+    evidence_types: [PAYMENT_REQUEST]
+  - code: ASB-01
+    name: Bản vẽ hoàn công
+    requirement: REQUIRED
+    scope: CONTRACT
+    required_at: SETTLEMENT
+    blocking: false
+    evidence_types: [AS_BUILT_DRAWING]
+  - code: ACC-02
+    name: Biên bản nghiệm thu hoàn thành công trình/phạm vi hợp đồng
+    requirement: REQUIRED
+    scope: CONTRACT
+    required_at: SETTLEMENT
+    blocking: false
+    evidence_types: [COMPLETION_ACCEPTANCE_RECORD]

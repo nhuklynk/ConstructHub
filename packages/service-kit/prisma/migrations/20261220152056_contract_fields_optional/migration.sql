@@ -1,0 +1,6 @@
+-- AlterTable
+ALTER TABLE "contracts" ALTER COLUMN "title" DROP NOT NULL,
+ALTER COLUMN "signed_date" DROP NOT NULL,
+ALTER COLUMN "type" DROP NOT NULL,
+ALTER COLUMN "value_excl_vat" DROP NOT NULL,
+ALTER COLUMN "vat_rate" DROP NOT NULL;

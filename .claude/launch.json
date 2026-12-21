@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "services",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "dev:services"
+      ],
+      "port": 3100
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--filter",
+        "@constructhub/web",
+        "dev"
+      ],
+      "port": 3001
+    }
+  ]
+}
