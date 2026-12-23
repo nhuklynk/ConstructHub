@@ -1,33 +1,38 @@
-import { Body, Controller, Get, Post, UseGuards } from "@nestjs/common";
-import { AdminGuard, AuditService, type AuthUser, CurrentUser, hashPassword, PrismaService } from "@constructhub/service-kit";
-import { CreateUserDto } from "./users.dto";
-
-const publicFields = { id: true, email: true, name: true, isAdmin: true, active: true } as const;
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, UseGuards } from "@nestjs/common";
+import { AdminGuard, type AuthUser, CurrentUser } from "@constructhub/service-kit";
+import { CreateUserDto, ResetPasswordDto, UpdateUserDto } from "./users.model";
+import { UsersService } from "./users.service";
 
 @Controller("users")
 export class UsersController {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly audit: AuditService,
-  ) {}
+  constructor(private readonly users: UsersService) {}
 
-  /** Directory of active users, used to pick project members. */
   @Get()
   list() {
-    return this.prisma.user.findMany({ where: { active: true }, select: publicFields, orderBy: { name: "asc" } });
+    return this.users.list();
+  }
+
+  @Get("all")
+  @UseGuards(AdminGuard)
+  listAll() {
+    return this.users.listAll();
+  }
+
+  @Patch(":userId")
+  @UseGuards(AdminGuard)
+  update(@CurrentUser() actor: AuthUser, @Param("userId", ParseUUIDPipe) userId: string, @Body() body: UpdateUserDto) {
+    return this.users.update(actor, userId, body);
+  }
+
+  @Put(":userId/password")
+  @UseGuards(AdminGuard)
+  resetPassword(@CurrentUser() actor: AuthUser, @Param("userId", ParseUUIDPipe) userId: string, @Body() body: ResetPasswordDto) {
+    return this.users.resetPassword(actor, userId, body.password);
   }
 
   @Post()
   @UseGuards(AdminGuard)
-  async create(@CurrentUser() actor: AuthUser, @Body() body: CreateUserDto) {
-    const passwordHash = await hashPassword(body.password);
-    return this.prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({
-        data: { email: body.email.toLowerCase(), name: body.name, passwordHash, isAdmin: body.isAdmin ?? false },
-        select: publicFields,
-      });
-      await this.audit.record(tx, { actorId: actor.id, action: "CREATE", entity: "User", entityId: user.id, after: user });
-      return user;
-    });
+  create(@CurrentUser() actor: AuthUser, @Body() body: CreateUserDto) {
+    return this.users.create(actor, body);
   }
 }

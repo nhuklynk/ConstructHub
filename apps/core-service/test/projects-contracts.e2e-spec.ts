@@ -25,16 +25,16 @@ const contractBody = {
 beforeAll(async () => {
   ({ app, prisma } = await createTestApp(AppModule));
   admin = await createUser(app, "admin@test.local", true);
-  manager = await createUser(app, "manager@test.local");
-  engineer = await createUser(app, "engineer@test.local");
+  manager = await createUser(app, "manager@test.local", false, "MANAGER");
+  engineer = await createUser(app, "engineer@test.local", false, "ENGINEER");
   outsider = await createUser(app, "outsider@test.local");
 
   const res = await admin
     .post("/api/projects")
-    .send({ code: "QL1A-01", name: "Đường QL1A đoạn 1", structureType: "ROAD", workType: "NEW_CONSTRUCTION", managerId: manager.user.id })
+    .send({ code: "QL1A-01", name: "Đường QL1A đoạn 1", structureType: "ROAD", workType: "NEW_CONSTRUCTION", memberId: manager.user.id })
     .expect(201);
   projectId = res.body.id;
-  await manager.put(`/api/projects/${projectId}/members/${engineer.user.id}`).send({ role: "ENGINEER" }).expect(200);
+  await manager.put(`/api/projects/${projectId}/members/${engineer.user.id}`).expect(200);
 });
 
 afterAll(() => app.close());
@@ -44,9 +44,9 @@ describe("auth", () => {
 });
 
 describe("project access", () => {
-  it("lists only the projects a user belongs to, with their role", async () => {
+  it("lists only the projects a user belongs to, newest first", async () => {
     const mine = await engineer.get("/api/projects").expect(200);
-    expect(mine.body).toEqual([expect.objectContaining({ code: "QL1A-01", myRole: "ENGINEER" })]);
+    expect(mine.body).toEqual([expect.objectContaining({ code: "QL1A-01" })]);
     expect((await outsider.get("/api/projects").expect(200)).body).toEqual([]);
   });
 
@@ -55,8 +55,27 @@ describe("project access", () => {
   it("only admins create projects", () =>
     manager.post("/api/projects").send({ code: "X", name: "X", structureType: "ROAD", workType: "REPAIR" }).expect(403));
 
+  it("follows the permissions of the user's role at once", async () => {
+    const url = `/api/projects/${projectId}`;
+    const where = { code: "ENGINEER" };
+    await engineer.patch(url).send({ location: "Hà Nội" }).expect(403);
+    const { permissions } = await prisma.role.findUniqueOrThrow({ where });
+    await prisma.role.update({ where, data: { permissions: [...permissions, "PROJECT_EDIT"] } });
+    try {
+      await engineer.patch(url).send({ location: "Hà Nội" }).expect(200);
+    } finally {
+      await prisma.role.update({ where, data: { permissions } }); // shared by the other services' tests
+    }
+    await engineer.patch(url).send({ location: "Huế" }).expect(403);
+  });
+
+  it("a role gives nothing in a project the user is not a member of", async () => {
+    const stranger = await createUser(app, "stranger@test.local", false, "MANAGER");
+    await stranger.patch(`/api/projects/${projectId}`).send({ location: "Huế" }).expect(404);
+  });
+
   it("only managers change members", () =>
-    engineer.put(`/api/projects/${projectId}/members/${outsider.user.id}`).send({ role: "VIEWER" }).expect(403));
+    engineer.put(`/api/projects/${projectId}/members/${outsider.user.id}`).expect(403));
 });
 
 describe("contracts", () => {
@@ -108,9 +127,37 @@ describe("contracts", () => {
   it("does not serve a contract through another project's URL", async () => {
     const other = await admin
       .post("/api/projects")
-      .send({ code: "OTHER", name: "Khác", structureType: "BRIDGE", workType: "UPGRADE", managerId: outsider.user.id })
+      .send({ code: "OTHER", name: "Khác", structureType: "BRIDGE", workType: "UPGRADE", memberId: outsider.user.id })
       .expect(201);
     await outsider.get(`/api/projects/${other.body.id}/contracts/${contractId}`).expect(404);
+  });
+
+  it("lets only a manager or admin delete a project; it is hidden from everyone but kept", async () => {
+    const body = { name: "Xóa", structureType: "ROAD", workType: "REPAIR", memberId: manager.user.id };
+    const { id } = (await admin.post("/api/projects").send({ ...body, code: "DEL-1" }).expect(201)).body;
+    const url = `/api/projects/${id}`;
+    await manager.put(`${url}/members/${engineer.user.id}`).expect(200);
+    await manager.post(`${url}/contracts`).send({ number: "1" }).expect(201);
+
+    await engineer.delete(url).expect(403);
+    await outsider.delete(url).expect(404);
+    await manager.delete(url).expect(200);
+
+    for (const user of [admin, manager]) {
+      await user.get(url).expect(404);
+      await user.get(`${url}/contracts`).expect(404);
+      await user.delete(url).expect(404);
+      const list = await user.get("/api/projects").expect(200);
+      expect(list.body.map((p: { code: string }) => p.code)).not.toContain("DEL-1");
+    }
+    expect(await prisma.project.findUnique({ where: { id }, include: { contracts: true } })).toMatchObject({
+      removedBy: manager.user.id,
+      contracts: [{ number: "1" }],
+    });
+    expect(await prisma.auditLog.count({ where: { projectId: id, action: "DELETE", entity: "Project", actorId: manager.user.id } })).toBe(1);
+
+    const other = await admin.post("/api/projects").send({ ...body, code: "DEL-2" }).expect(201);
+    await admin.delete(`/api/projects/${other.body.id}`).expect(200);
   });
 
   it("writes an audit log for every change", async () => {
@@ -118,6 +165,7 @@ describe("contracts", () => {
     expect(actions.map((a) => `${a.action} ${a.entity}`)).toEqual([
       "CREATE Project",
       "CREATE ProjectMember",
+      "UPDATE Project",
       "CREATE Contract",
       "CREATE Contract",
       "CREATE ContractTerms",
