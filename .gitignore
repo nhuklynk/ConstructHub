@@ -4,8 +4,9 @@ coverage/
 .env
 *.log
 .DS_Store
-packages/service-kit/src/generated/
+libs/service-kit/src/generated/
 .next/
 .claude/settings.local.json
 apps/document-service/storage/
 infra/nginx/certs/
+*.dump

@@ -1,0 +1,253 @@
+// Core data model (MVP spec, section 7). Only the entities used by the
+// implemented modules are here; BOQ, documents, acceptance, payments and
+// checklists are added with their modules.
+//
+// Money is whole VND in BigInt. Rates and quantities are Decimal with 4 places.
+// Business records are never hard-deleted.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String          @id @default(uuid()) @db.Uuid
+  email        String          @unique
+  name         String
+  passwordHash String          @map("password_hash")
+  /// Tokens issued before this moment no longer work.
+  passwordChangedAt DateTime?  @map("password_changed_at")
+  isAdmin      Boolean         @default(false) @map("is_admin")
+  active       Boolean         @default(true)
+  /// Signed up with Google and waits for an admin; such an account is not active either.
+  pending      Boolean         @default(false)
+  createdAt    DateTime        @default(now()) @map("created_at")
+  /// Admins pass every check; their role applies again once they stop being admin.
+  roleId       String          @map("role_id") @db.Uuid
+  role         Role            @relation(fields: [roleId], references: [id])
+  memberships  ProjectMember[]
+
+  @@map("users")
+}
+
+enum StructureType {
+  ROAD
+  BRIDGE
+  CULVERT
+}
+
+enum WorkType {
+  NEW_CONSTRUCTION
+  UPGRADE
+  REPAIR
+}
+
+model Project {
+  id            String          @id @default(uuid()) @db.Uuid
+  code          String          @unique
+  name          String
+  structureType StructureType   @map("structure_type")
+  workType      WorkType        @map("work_type")
+  fundingSource String?         @map("funding_source")
+  location      String?
+  route         String?
+  startDate     DateTime?       @map("start_date") @db.Date
+  endDate       DateTime?       @map("end_date") @db.Date
+  createdAt     DateTime        @default(now()) @map("created_at")
+  /// Set when the project is deleted: it and everything under it is hidden, nothing is erased.
+  removedAt     DateTime?       @map("removed_at")
+  removedBy     String?         @map("removed_by") @db.Uuid
+  members       ProjectMember[]
+  contracts     Contract[]
+
+  @@map("projects")
+}
+
+/// What a role may do in the projects its users belong to. Reading needs no permission, only membership.
+enum Permission {
+  PROJECT_EDIT
+  PROJECT_DELETE
+  MEMBER_MANAGE
+  CONTRACT_EDIT
+  DOCUMENT_UPLOAD
+  DOCUMENT_CONFIRM
+  DOCUMENT_REMOVE
+}
+
+/// A named set of permissions. Every user has exactly one; it holds in all their projects.
+model Role {
+  id          String       @id @default(uuid()) @db.Uuid
+  /// Set on the default roles (spec section 4), which cannot be renamed or deleted. Null on roles admins create.
+  code        String?      @unique
+  name        String       @unique
+  permissions Permission[]
+  createdAt   DateTime     @default(now()) @map("created_at")
+  users       User[]
+
+  @@map("roles")
+}
+
+model ProjectMember {
+  projectId String  @map("project_id") @db.Uuid
+  userId    String  @map("user_id") @db.Uuid
+  project   Project @relation(fields: [projectId], references: [id])
+  user      User    @relation(fields: [userId], references: [id])
+
+  @@id([projectId, userId])
+  @@map("project_members")
+}
+
+enum ContractType {
+  UNIT_PRICE_FIXED
+  UNIT_PRICE_ADJUSTABLE
+  LUMP_SUM
+}
+
+/// Created from an uploaded contract file; the figures are filled in later, when payments need them.
+model Contract {
+  id             String          @id @default(uuid()) @db.Uuid
+  projectId      String          @map("project_id") @db.Uuid
+  number         String
+  title          String?
+  signedDate     DateTime?       @map("signed_date") @db.Date
+  type           ContractType?
+  valueExclVat   BigInt?         @map("value_excl_vat")
+  vatRate        Decimal?        @map("vat_rate") @db.Decimal(9, 4)
+  startDate      DateTime?       @map("start_date") @db.Date
+  endDate        DateTime?       @map("end_date") @db.Date
+  createdAt      DateTime        @default(now()) @map("created_at")
+  project        Project         @relation(fields: [projectId], references: [id])
+  terms          ContractTerms[]
+  documents      Document[]
+  uploadRequests UploadRequest[]
+
+  @@unique([projectId, number])
+  @@map("contracts")
+}
+
+/// Payment terms, effective-dated: an addendum adds a new row instead of editing one.
+model ContractTerms {
+  id             String   @id @default(uuid()) @db.Uuid
+  contractId     String   @map("contract_id") @db.Uuid
+  effectiveFrom  DateTime @map("effective_from") @db.Date
+  advanceRate    Decimal  @map("advance_rate") @db.Decimal(9, 4)
+  /// Share of each period's value deducted to recover the advance (spec 8.2, "a").
+  recoveryRate   Decimal  @map("recovery_rate") @db.Decimal(9, 4)
+  retentionRate  Decimal  @map("retention_rate") @db.Decimal(9, 4)
+  plannedPeriods Int?     @map("planned_periods")
+  note           String?
+  createdAt      DateTime @default(now()) @map("created_at")
+  contract       Contract @relation(fields: [contractId], references: [id])
+
+  @@unique([contractId, effectiveFrom])
+  @@map("contract_terms")
+}
+
+/// Append-only. Never updated or deleted.
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  actorId   String   @map("actor_id") @db.Uuid
+  projectId String?  @map("project_id") @db.Uuid
+  action    String
+  entity    String
+  entityId  String   @map("entity_id")
+  before    Json?
+  after     Json?
+  at        DateTime @default(now())
+
+  @@index([projectId, at])
+  @@map("audit_logs")
+}
+
+enum DocumentStatus {
+  UPLOADED
+  CONFIRMED
+}
+
+/// One uploaded file filed under a checklist item of a contract's settlement dossier.
+/// Files are immutable and stored by content hash; removing one only sets removedAt.
+model Document {
+  id              String            @id @default(uuid()) @db.Uuid
+  contractId      String            @map("contract_id") @db.Uuid
+  /// Checklist item code from the template, e.g. "ACC-01".
+  itemCode        String            @map("item_code")
+  fileName        String            @map("file_name")
+  mimeType        String            @map("mime_type")
+  size            Int
+  sha256          String
+  uploadedBy      String            @map("uploaded_by") @db.Uuid
+  uploadedAt      DateTime          @default(now()) @map("uploaded_at")
+  removedAt       DateTime?         @map("removed_at")
+  removedBy       String?           @map("removed_by") @db.Uuid
+  /// Separate from the checklist item's status (CLAUDE.md).
+  status          DocumentStatus    @default(UPLOADED)
+  /// AI draft: field key -> value or null. A suggestion only; never used in calculations.
+  extracted       Json?
+  /// Values a person checked and confirmed, valid for the document type.
+  metadata        Json?
+  confirmedBy     String?           @map("confirmed_by") @db.Uuid
+  confirmedAt     DateTime?         @map("confirmed_at")
+  /// How far the background AI reading got; null for files uploaded before it existed. Says nothing about confirmation.
+  processing      ProcessingStatus?
+  /// Why the reading ended in NEEDS_REVIEW or FAILED.
+  processingNotes String[]          @default([]) @map("processing_notes")
+  contract        Contract          @relation(fields: [contractId], references: [id])
+
+  @@index([contractId, itemCode])
+  @@map("documents")
+}
+
+enum ProcessingStatus {
+  NOT_STARTED
+  PROCESSING
+  PASSED
+  NEEDS_REVIEW
+  FAILED
+  SKIPPED
+}
+
+enum UploadStatus {
+  ACCEPTED
+  COMPLETED
+  FAILED
+}
+
+/// One file a browser was given an upload link for. Becomes a Document with the same id once the file is in storage.
+model UploadRequest {
+  id          String       @id @db.Uuid
+  contractId  String       @map("contract_id") @db.Uuid
+  itemCode    String       @map("item_code")
+  fileName    String       @map("file_name")
+  size        Int
+  requestedBy String       @map("requested_by") @db.Uuid
+  createdAt   DateTime     @default(now()) @map("created_at")
+  expiresAt   DateTime     @map("expires_at")
+  status      UploadStatus @default(ACCEPTED)
+  contract    Contract     @relation(fields: [contractId], references: [id])
+
+  @@index([contractId, createdAt])
+  @@map("upload_requests")
+}
+
+enum CheckKind {
+  DOCUMENT
+  DRAWING
+}
+
+/// One file AI has checked, for the dashboard counts. Holds neither the file nor its name: uploads to the check pages are not kept.
+model Check {
+  id        String    @id @default(uuid()) @db.Uuid
+  kind      CheckKind
+  /// Checklist item the document was filed under; null for drawings and for files AI could not place.
+  itemCode  String?   @map("item_code")
+  userId    String    @map("user_id") @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("checks")
+}

@@ -1,98 +1,52 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, UseGuards } from "@nestjs/common";
-import { AuditService, type AuthUser, CurrentUser, PrismaService, ProjectAccessGuard, ProjectRoles, toDay } from "@constructhub/service-kit";
-import { ContractTermsDto, CreateContractDto, UpdateContractDto } from "./contracts.dto";
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, UseGuards } from "@nestjs/common";
+import { type AuthUser, CurrentUser, ProjectAccessGuard, ProjectPermission } from "@constructhub/service-kit";
+import { ContractTermsDto, CreateContractDto, UpdateContractDto } from "./contracts.model";
+import { ContractsService } from "./contracts.service";
 
-/** Contracts always live under a project; every query filters by projectId so ids cannot cross projects. */
 @Controller("projects/:projectId/contracts")
 @UseGuards(ProjectAccessGuard)
 export class ContractsController {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly audit: AuditService,
-  ) {}
+  constructor(private readonly contracts: ContractsService) {}
 
   @Get()
   list(@Param("projectId", ParseUUIDPipe) projectId: string) {
-    return this.prisma.contract.findMany({ where: { projectId }, orderBy: { signedDate: "asc" } });
+    return this.contracts.list(projectId);
   }
 
   @Post()
-  @ProjectRoles("MANAGER")
+  @ProjectPermission("CONTRACT_EDIT")
   create(
     @CurrentUser() actor: AuthUser,
     @Param("projectId", ParseUUIDPipe) projectId: string,
     @Body() body: CreateContractDto,
   ) {
-    const { terms, signedDate, startDate, endDate, valueExclVat, ...rest } = body;
-    if (terms && !signedDate) throw new BadRequestException("Điều khoản thanh toán cần ngày ký hợp đồng.");
-    return this.prisma.$transaction(async (tx) => {
-      const contract = await tx.contract.create({
-        data: {
-          ...rest,
-          projectId,
-          signedDate: toDay(signedDate),
-          startDate: toDay(startDate),
-          endDate: toDay(endDate),
-          valueExclVat: valueExclVat === undefined ? undefined : BigInt(valueExclVat),
-          terms: terms && signedDate ? { create: { ...terms, effectiveFrom: toDay(signedDate) } } : undefined,
-        },
-        include: { terms: true },
-      });
-      await this.audit.record(tx, { actorId: actor.id, projectId, action: "CREATE", entity: "Contract", entityId: contract.id, after: contract });
-      return contract;
-    });
+    return this.contracts.create(actor, projectId, body);
   }
 
   @Get(":contractId")
   get(@Param("projectId", ParseUUIDPipe) projectId: string, @Param("contractId", ParseUUIDPipe) contractId: string) {
-    return this.prisma.contract.findFirstOrThrow({
-      where: { id: contractId, projectId },
-      include: { terms: { orderBy: { effectiveFrom: "asc" } } },
-    });
+    return this.contracts.get(projectId, contractId);
   }
 
   @Patch(":contractId")
-  @ProjectRoles("MANAGER")
+  @ProjectPermission("CONTRACT_EDIT")
   update(
     @CurrentUser() actor: AuthUser,
     @Param("projectId", ParseUUIDPipe) projectId: string,
     @Param("contractId", ParseUUIDPipe) contractId: string,
     @Body() body: UpdateContractDto,
   ) {
-    const { signedDate, startDate, endDate, valueExclVat, ...rest } = body;
-    return this.prisma.$transaction(async (tx) => {
-      const before = await tx.contract.findFirstOrThrow({ where: { id: contractId, projectId } });
-      const after = await tx.contract.update({
-        where: { id: contractId },
-        data: {
-          ...rest,
-          signedDate: toDay(signedDate),
-          startDate: toDay(startDate),
-          endDate: toDay(endDate),
-          valueExclVat: valueExclVat === undefined ? undefined : BigInt(valueExclVat),
-        },
-      });
-      await this.audit.record(tx, { actorId: actor.id, projectId, action: "UPDATE", entity: "Contract", entityId: contractId, before, after });
-      return after;
-    });
+    return this.contracts.update(actor, projectId, contractId, body);
   }
 
-  /** New effective-dated terms (for example from an addendum). Earlier rows are never edited. */
   @Post(":contractId/terms")
-  @ProjectRoles("MANAGER")
+  @ProjectPermission("CONTRACT_EDIT")
   addTerms(
     @CurrentUser() actor: AuthUser,
     @Param("projectId", ParseUUIDPipe) projectId: string,
     @Param("contractId", ParseUUIDPipe) contractId: string,
     @Body() body: ContractTermsDto,
   ) {
-    return this.prisma.$transaction(async (tx) => {
-      await tx.contract.findFirstOrThrow({ where: { id: contractId, projectId } });
-      const terms = await tx.contractTerms.create({
-        data: { ...body, contractId, effectiveFrom: toDay(body.effectiveFrom) },
-      });
-      await this.audit.record(tx, { actorId: actor.id, projectId, action: "CREATE", entity: "ContractTerms", entityId: terms.id, after: terms });
-      return terms;
-    });
+    return this.contracts.addTerms(actor, projectId, contractId, body);
   }
 }

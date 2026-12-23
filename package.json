@@ -5,11 +5,11 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "dev:services": "pnpm --filter @constructhub/service-kit build && pnpm --parallel --filter \"@constructhub/*-service\" dev",
+    "dev:services": "pnpm --filter \"./libs/*\" build && pnpm --parallel --filter \"@constructhub/*-service\" --filter @constructhub/worker dev",
     "dev:web": "pnpm --filter @constructhub/web dev",
     "dev:worker": "pnpm --filter @constructhub/worker dev",
-    "infra:up": "docker compose up -d",
-    "infra:down": "docker compose down",
+    "infra:up": "kiri compose up -d",
+    "infra:down": "kiri compose down",
     "db:migrate": "pnpm --filter @constructhub/service-kit db:migrate",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",

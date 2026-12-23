@@ -1,0 +1,130 @@
+/* Without animation (reduced motion) every element rests where the SVG draws it: finished bridge, truck mid-span, all signs ticked. */
+.cable {
+  stroke-dasharray: 1;
+  animation: draw 1.6s ease-out both;
+}
+.hanger {
+  animation: appear 0.4s ease-out both;
+}
+.beacon {
+  animation: blink 2.4s ease-in-out infinite;
+}
+.trolley {
+  animation: lift 14s ease-in-out infinite;
+}
+.water {
+  animation: flow 9s linear infinite;
+}
+.waterBack {
+  animation-direction: reverse;
+}
+
+/* One 12s cycle: the truck crosses in the first 80%; the ticks follow its position. */
+.truck {
+  animation: cross 12s linear infinite;
+}
+.tick1,
+.tick2,
+.tick3 {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.tick1 {
+  animation: tick1 12s ease-out infinite;
+}
+.tick2 {
+  animation: tick2 12s ease-out infinite;
+}
+.tick3 {
+  animation: tick3 12s ease-out infinite;
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+@keyframes lift {
+  0%,
+  100% {
+    transform: translate(-40px, 0);
+  }
+  50% {
+    transform: translate(30px, 0);
+  }
+}
+@keyframes flow {
+  to {
+    transform: translateX(-160px);
+  }
+}
+@keyframes cross {
+  from {
+    transform: translateX(-380px);
+  }
+  80%,
+  to {
+    transform: translateX(380px);
+  }
+}
+@keyframes tick1 {
+  0%,
+  17% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  20%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+@keyframes tick2 {
+  0%,
+  40% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  43%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+@keyframes tick3 {
+  0%,
+  63% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  66%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
